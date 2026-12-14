@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            PrismaTheme {
+            PrismaTheme(accent = viewModel.accent, accentDark = viewModel.accentDark) {
                 PrismaApp(viewModel)
             }
         }

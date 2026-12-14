@@ -10,9 +10,9 @@ import kotlinx.coroutines.withContext
 /** Lee la música guardada en el teléfono usando MediaStore. No usa internet. */
 class MusicRepository(private val context: Context) {
 
-    suspend fun loadLibrary(): Library = withContext(Dispatchers.IO) {
-        val songs = querySongs()
+    suspend fun loadAllSongs(): List<Song> = withContext(Dispatchers.IO) { querySongs() }
 
+    suspend fun buildLibrary(songs: List<Song>): Library = withContext(Dispatchers.Default) {
         val albums = songs
             .groupBy { it.albumId }
             .map { (albumId, list) ->
@@ -46,7 +46,8 @@ class MusicRepository(private val context: Context) {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.TRACK
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.RELATIVE_PATH
         )
         val selection =
             "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 30000"
@@ -62,10 +63,12 @@ class MusicRepository(private val context: Context) {
                     val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                     val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                     val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+                    val pathCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
 
                     while (cursor.moveToNext()) {
                         val id = cursor.getLong(idCol)
                         val albumId = cursor.getLong(albumIdCol)
+                        val folder = (cursor.getString(pathCol) ?: "").trim().trimEnd('/')
                         result.add(
                             Song(
                                 id = id,
@@ -76,7 +79,8 @@ class MusicRepository(private val context: Context) {
                                 durationMs = cursor.getLong(durationCol),
                                 trackNumber = cursor.getInt(trackCol) % 1000,
                                 uri = ContentUris.withAppendedId(collection, id),
-                                artworkUri = ContentUris.withAppendedId(albumArtBase, albumId)
+                                artworkUri = ContentUris.withAppendedId(albumArtBase, albumId),
+                                folder = folder
                             )
                         )
                     }

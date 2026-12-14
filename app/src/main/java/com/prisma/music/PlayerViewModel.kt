@@ -2,11 +2,13 @@ package com.prisma.music
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,23 +17,38 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.prisma.music.data.Library
+import com.prisma.music.data.MusicFolder
 import com.prisma.music.data.MusicRepository
 import com.prisma.music.data.Song
 import com.prisma.music.playback.PlaybackService
+import com.prisma.music.ui.extractColors
+import com.prisma.music.ui.theme.DefaultAccent
+import com.prisma.music.ui.theme.DefaultAccentDark
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MusicRepository(application)
+    private val prefs = application.getSharedPreferences("prisma_prefs", Context.MODE_PRIVATE)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private var allSongs: List<Song> = emptyList()
     private var songsById: Map<Long, Song> = emptyMap()
+    private var colorSongId: Long? = null
 
     // ---- Biblioteca ----
     var library by mutableStateOf(Library())
         private set
+    var folders by mutableStateOf<List<MusicFolder>>(emptyList())
+        private set
     var loading by mutableStateOf(false)
+        private set
+
+    // ---- Colores de la canción actual ----
+    var accent by mutableStateOf(DefaultAccent)
+        private set
+    var accentDark by mutableStateOf(DefaultAccentDark)
         private set
 
     // ---- Estado del reproductor ----
@@ -79,16 +96,71 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun loadLibrary() {
         viewModelScope.launch {
             loading = true
-            val lib = repository.loadLibrary()
-            songsById = lib.songs.associateBy { it.id }
-            library = lib
+            allSongs = repository.loadAllSongs()
+            songsById = allSongs.associateBy { it.id }
+            applyFolderFilter()
             loading = false
             controller?.let { syncFrom(it) }
         }
     }
 
+    // ---- Carpetas ----
+
+    /**
+     * Decide qué carpetas se ven. La primera vez que aparece una carpeta se desactiva
+     * sola si parece de WhatsApp o de grabaciones/notas de voz; después manda lo que
+     * el usuario elija con los interruptores.
+     */
+    private suspend fun applyFolderFilter() {
+        val known = (prefs.getStringSet(KEY_KNOWN, null) ?: emptySet()).toMutableSet()
+        val disabled = (prefs.getStringSet(KEY_DISABLED, null) ?: emptySet()).toMutableSet()
+        val counts = allSongs.groupingBy { it.folder }.eachCount()
+
+        var changed = false
+        for (path in counts.keys) {
+            if (known.add(path)) {
+                changed = true
+                if (looksLikeJunkFolder(path)) disabled.add(path)
+            }
+        }
+        if (changed) {
+            prefs.edit()
+                .putStringSet(KEY_KNOWN, known)
+                .putStringSet(KEY_DISABLED, disabled)
+                .apply()
+        }
+
+        folders = counts.map { (path, count) ->
+            MusicFolder(path, folderName(path), count, path !in disabled)
+        }.sortedBy { it.name.lowercase() }
+
+        val visible = allSongs.filter { it.folder !in disabled }
+        library = repository.buildLibrary(visible)
+    }
+
+    fun setFolderEnabled(path: String, enabled: Boolean) {
+        val disabled = (prefs.getStringSet(KEY_DISABLED, null) ?: emptySet()).toMutableSet()
+        if (enabled) disabled.remove(path) else disabled.add(path)
+        prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
+        viewModelScope.launch { applyFolderFilter() }
+    }
+
+    fun setAllFolders(enabled: Boolean) {
+        val disabled: MutableSet<String> =
+            if (enabled) mutableSetOf() else folders.map { it.path }.toMutableSet()
+        prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
+        viewModelScope.launch { applyFolderFilter() }
+    }
+
+    // ---- Sincronización con el reproductor ----
+
     private fun syncFrom(player: Player) {
-        current = player.currentMediaItem?.mediaId?.toLongOrNull()?.let { songsById[it] }
+        val newCurrent = player.currentMediaItem?.mediaId?.toLongOrNull()?.let { songsById[it] }
+        current = newCurrent
+        if (newCurrent?.id != colorSongId) {
+            colorSongId = newCurrent?.id
+            if (newCurrent != null) updateColors(newCurrent)
+        }
         isPlaying = player.isPlaying
         shuffle = player.shuffleModeEnabled
         repeatMode = player.repeatMode
@@ -97,6 +169,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         queueIndex = player.currentMediaItemIndex
         queue = (0 until player.mediaItemCount).mapNotNull { index ->
             songsById[player.getMediaItemAt(index).mediaId.toLongOrNull()]
+        }
+    }
+
+    private fun updateColors(song: Song) {
+        viewModelScope.launch {
+            val colors: Pair<Color, Color>? = extractColors(getApplication<Application>(), song)
+            if (colors != null && colorSongId == song.id) {
+                accent = colors.first
+                accentDark = colors.second
+            }
         }
     }
 
@@ -207,5 +289,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private companion object {
         const val MAX_QUEUE = 300
+        const val KEY_KNOWN = "known_folders"
+        const val KEY_DISABLED = "disabled_folders"
+
+        val JUNK_WORDS = listOf(
+            "whatsapp", "recording", "grabaci", "voice", "nota de voz", "notas de voz",
+            "llamada", "sound recorder"
+        )
+
+        fun looksLikeJunkFolder(path: String): Boolean {
+            val lower = path.lowercase()
+            return JUNK_WORDS.any { lower.contains(it) }
+        }
+
+        fun folderName(path: String): String =
+            if (path.isEmpty()) "Almacenamiento" else path.substringAfterLast('/')
     }
 }
