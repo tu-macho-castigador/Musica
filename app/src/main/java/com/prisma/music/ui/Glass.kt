@@ -179,3 +179,10 @@ fun AppBackground(modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** Clic sin la onda gris de Material (se usa en filas y selectores con aspecto de cristal). */
+@Composable
+fun Modifier.clickableNoIndication(onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    return this.clickable(interactionSource = source, indication = null, onClick = onClick)
+}
