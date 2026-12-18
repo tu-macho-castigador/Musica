@@ -20,11 +20,24 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Compilar APK de prueba
-        run: gradle assembleDebug --stacktrace
+      - name: Preparar clave de firma (si existe)
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/prisma.keystore"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/prisma.keystore" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "Secretos de firma cargados."
+          else
+            echo "Sin secretos de firma: se usará la firma de depuración (plan B)."
+          fi
+
+      - name: Compilar APK release
+        run: gradle assembleRelease --stacktrace
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: Prisma-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
