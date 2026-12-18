@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Forma de prisma / "play" estilizado -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,32 L80,54 L42,76 Z" />
+    <!-- Brillo interno (mitad superior, simulando cristal) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.55"
+        android:pathData="M42,32 L80,54 L42,54 Z" />
+</vector>
