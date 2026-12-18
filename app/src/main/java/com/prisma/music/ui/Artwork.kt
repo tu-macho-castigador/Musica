@@ -20,11 +20,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -34,35 +32,71 @@ import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
 import com.prisma.music.data.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
-/** Carga las portadas desde el teléfono y las guarda en memoria para no repetir trabajo. */
+/**
+ * Cargador de portadas con caché en memoria (más grande que antes),
+ * precarga de vecinas y deduplicación de cargas simultáneas.
+ */
 object ArtworkLoader {
-    private val cache = object : LruCache<String, Bitmap>(32 * 1024) {
+    private val cache = object : LruCache<String, Bitmap>(64 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
-    suspend fun load(context: Context, song: Song, px: Int): Bitmap? = withContext(Dispatchers.IO) {
-        val key = "${if (song.albumId > 0) song.albumId else -song.id}:$px"
-        val cached = cache.get(key)
-        if (cached != null) {
-            cached
-        } else {
+    private val inFlight = ConcurrentHashMap<String, Boolean>()
+
+    private fun keyFor(song: Song, px: Int): String =
+        "${if (song.albumId > 0) song.albumId else -song.id}:$px"
+
+    suspend fun load(context: Context, song: Song, px: Int): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val key = keyFor(song, px)
+            cache.get(key)?.let { return@withContext it }
+            if (inFlight.putIfAbsent(key, true) != null) {
+                // Otra carga igual está en curso: esperamos (máx. ~2 s) y usamos su resultado.
+                var waited = 0
+                while (inFlight.containsKey(key) && waited < 2000) {
+                    delay(20)
+                    waited += 20
+                }
+                return@withContext cache.get(key)
+            }
             try {
-                val bitmap = context.contentResolver.loadThumbnail(song.uri, Size(px, px), null)
-                cache.put(key, bitmap)
-                bitmap
+                val bmp = context.contentResolver.loadThumbnail(song.uri, Size(px, px), null)
+                cache.put(key, bmp)
+                bmp
             } catch (e: Exception) {
                 null
+            } finally {
+                inFlight.remove(key)
             }
         }
+
+    fun preload(context: Context, songs: List<Song>, px: Int) {
+        for (song in songs) {
+            val key = keyFor(song, px)
+            if (cache.get(key) != null) continue
+            if (inFlight.putIfAbsent(key, true) != null) continue
+            Thread {
+                try {
+                    val bmp = context.contentResolver.loadThumbnail(song.uri, Size(px, px), null)
+                    cache.put(key, bmp)
+                } catch (_: Exception) {
+                } finally {
+                    inFlight.remove(key)
+                }
+            }.start()
+        }
+    }
+
+    fun clear() {
+        cache.evictAll()
     }
 }
 
-/**
- * Saca de la portada un color vivo (para acentos) y uno oscuro (para fondos).
- * Devuelve null si la canción no tiene portada.
- */
+/** Saca de la portada un color vivo (acento) y uno oscuro (fondo). */
 suspend fun extractColors(context: Context, song: Song): Pair<Color, Color>? =
     withContext(Dispatchers.Default) {
         val bitmap = ArtworkLoader.load(context, song, 200)
@@ -91,6 +125,12 @@ fun Artwork(
 ) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, song?.id, px) {
+        // Si pedimos una portada grande, primero mostramos la de 300
+        // (si ya está en caché) para no parpadear.
+        if (song != null && px >= 600) {
+            val small = ArtworkLoader.load(context, song, 300)
+            if (small != null) value = small
+        }
         value = if (song == null) null else ArtworkLoader.load(context, song, px)
     }
 
@@ -118,12 +158,16 @@ fun Artwork(
     }
 }
 
-/** Portada ampliada y muy difuminada, que cambia suavemente al cambiar de canción. */
+/**
+ * Fondo ampliado y "difuminado" usando una miniatura muy pequeña (96 px)
+ * escalada a pantalla completa. El escalado ya se ve borroso y cuesta
+ * poquísimo comparado con Modifier.blur sobre un bitmap grande.
+ */
 @Composable
 fun BlurredArtworkBackground(song: Song?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, song?.id) {
-        value = if (song == null) null else ArtworkLoader.load(context, song, 300)
+        value = if (song == null) null else ArtworkLoader.load(context, song, 96)
     }
 
     Crossfade(
@@ -137,13 +181,7 @@ fun BlurredArtworkBackground(song: Song?, modifier: Modifier = Modifier) {
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.5f
-                        scaleY = 1.5f
-                    }
-                    .blur(60.dp)
+                modifier = Modifier.fillMaxSize()
             )
         } else {
             Box(Modifier.fillMaxSize())

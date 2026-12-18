@@ -35,38 +35,47 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.prisma.music.ui.theme.LocalAccent
 import com.prisma.music.ui.theme.LocalAccentDark
+import com.prisma.music.ui.theme.LocalBackgroundColor
+import com.prisma.music.ui.theme.LocalGlassIntensity
+import com.prisma.music.ui.theme.LocalIsAmoled
 
 /**
  * Efecto "cristal líquido": fondo translúcido con un degradado de brillo
- * y un borde de luz que cambia de intensidad, como el vidrio de iOS.
+ * y un borde de luz. La intensidad se multiplica por el ajuste global
+ * `LocalGlassIntensity` (Ajustes > Apariencia).
  */
+@Composable
 fun Modifier.glass(
     shape: Shape,
     tint: Color = Color.White,
     base: Color = Color(0x5C101018),
     strength: Float = 1f
-): Modifier = this
-    .clip(shape)
-    .background(base)
-    .background(
-        Brush.verticalGradient(
-            listOf(
-                tint.copy(alpha = (0.20f * strength).coerceAtMost(0.9f)),
-                tint.copy(alpha = (0.06f * strength).coerceAtMost(0.9f))
+): Modifier {
+    val intensity = LocalGlassIntensity.current
+    val effective = (strength * intensity).coerceIn(0.2f, 3f)
+    return this
+        .clip(shape)
+        .background(base)
+        .background(
+            Brush.verticalGradient(
+                listOf(
+                    tint.copy(alpha = (0.20f * effective).coerceAtMost(0.9f)),
+                    tint.copy(alpha = (0.06f * effective).coerceAtMost(0.9f))
+                )
             )
         )
-    )
-    .border(
-        width = 1.dp,
-        brush = Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = 0.55f),
-                Color.White.copy(alpha = 0.06f),
-                Color.White.copy(alpha = 0.28f)
-            )
-        ),
-        shape = shape
-    )
+        .border(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.55f),
+                    Color.White.copy(alpha = 0.06f),
+                    Color.White.copy(alpha = 0.28f)
+                )
+            ),
+            shape = shape
+        )
+}
 
 /** Pequeño "rebote" al tocar, como los botones de iPhone. */
 @Composable
@@ -149,15 +158,24 @@ fun GlassPillButton(
     }
 }
 
-/** Fondo de toda la app: degradado oscuro teñido con el color de la portada. */
+/**
+ * Fondo de toda la app: degradado oscuro teñido con el color de la portada
+ * en tema oscuro; negro puro en AMOLED.
+ */
 @Composable
 fun AppBackground(modifier: Modifier = Modifier) {
-    val dark = LocalAccentDark.current
-    Box(
-        modifier = modifier.background(
-            Brush.verticalGradient(
-                listOf(dark.copy(alpha = 0.85f), Color(0xFF0B0B12), Color(0xFF07070C))
+    val isAmoled = LocalIsAmoled.current
+    val bg = LocalBackgroundColor.current
+    if (isAmoled) {
+        Box(modifier = modifier.background(Color.Black))
+    } else {
+        val dark = LocalAccentDark.current
+        Box(
+            modifier = modifier.background(
+                Brush.verticalGradient(
+                    listOf(dark.copy(alpha = 0.85f), bg, Color(0xFF07070C))
+                )
             )
         )
-    )
+    }
 }

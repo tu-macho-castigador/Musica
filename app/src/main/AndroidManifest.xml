@@ -15,7 +15,8 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Prisma">
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@style/Theme.Prisma.Starting">
 
         <activity
             android:name=".MainActivity"

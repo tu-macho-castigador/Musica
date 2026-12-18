@@ -29,6 +29,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -37,6 +41,9 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,8 +76,6 @@ import com.prisma.music.ui.theme.LocalAccent
 fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
     val song = vm.current
     var showQueue by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF07070C))) {
         BlurredArtworkBackground(song, Modifier.fillMaxSize())
@@ -95,7 +100,6 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
         ) {
-            // Barrita para arrastrar hacia abajo
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
@@ -105,7 +109,7 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
                     .background(Color.White.copy(alpha = 0.35f))
             )
 
-            // Barra superior
+            // Barra superior: cerrar, velocidad, temporizador, cola
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -118,22 +122,70 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
                     size = 44.dp,
                     iconSize = 26.dp
                 )
-                Text(
-                    text = if (showQueue) "Cola" else "Reproduciendo",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.85f)
-                )
-                GlassIconButton(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "Cola de reproducción",
-                    onClick = { showQueue = !showQueue },
-                    size = 44.dp,
-                    iconSize = 22.dp,
-                    active = showQueue
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SpeedChip(vm)
+                    Spacer(Modifier.width(8.dp))
+                    SleepTimerButton(vm)
+                    Spacer(Modifier.width(8.dp))
+                    GlassIconButton(
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Cola de reproducción",
+                        onClick = { showQueue = !showQueue },
+                        size = 44.dp,
+                        iconSize = 22.dp,
+                        active = showQueue
+                    )
+                }
             }
 
-            // Portada grande o cola
+            // Indicador del temporizador si está activo
+            if (vm.sleepTimerRemainingMs != null) {
+                val remainingMs = vm.sleepTimerRemainingMs ?: 0L
+                Row(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 8.dp)
+                        .glass(RoundedCornerShape(20.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = LocalAccent.current,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Se detiene en ${formatTime(remainingMs)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
+            } else if (vm.sleepTimerAtEndOfTrack) {
+                Row(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 8.dp)
+                        .glass(RoundedCornerShape(20.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = LocalAccent.current,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Se detiene al final de la canción",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -150,70 +202,54 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
                 }
             }
 
-            // Título y artista
+            // Título, artista y corazón (favorita)
             Crossfade(
                 targetState = song,
                 modifier = Modifier.fillMaxWidth(),
                 animationSpec = tween(350),
                 label = "titles"
             ) { shown ->
-                Column {
-                    Text(
-                        text = shown?.title ?: "",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = shown?.artist ?: "",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.7f)
-                    )
+                val isFav = shown != null && vm.userDataRepo.isFavorite(shown.id)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = shown?.title ?: "",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = shown?.artist ?: "",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.7f)
+                        )
+                    }
+                    if (shown != null) {
+                        GlassIconButton(
+                            icon = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isFav) "Quitar de favoritas" else "Añadir a favoritas",
+                            onClick = { vm.userDataRepo.toggleFavorite(shown.id) },
+                            size = 48.dp,
+                            iconSize = 24.dp,
+                            active = isFav
+                        )
+                    }
                 }
             }
 
             Spacer(Modifier.height(8.dp))
 
-            // Barra de progreso
-            val maxValue = vm.durationMs.coerceAtLeast(1L).toFloat()
-            val sliderValue = if (dragging) dragValue else vm.positionMs.toFloat()
-            Slider(
-                value = sliderValue.coerceIn(0f, maxValue),
-                onValueChange = {
-                    dragging = true
-                    dragValue = it
-                },
-                onValueChangeFinished = {
-                    vm.seekTo(dragValue.toLong())
-                    dragging = false
-                },
-                valueRange = 0f..maxValue,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                )
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    text = formatTime(sliderValue.toLong()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.65f)
-                )
-                Text(
-                    text = formatTime(vm.durationMs),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.65f)
-                )
-            }
+            ProgressSection(vm = vm, onSeek = { vm.seekTo(it) })
 
             Spacer(Modifier.height(12.dp))
 
-            // Controles
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -265,7 +301,138 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
     }
 }
 
-/** Portada grande que se encoge al pausar y crece al reproducir, como en Apple Music. */
+/** Chip que muestra la velocidad actual y permite cambiarla. */
+@Composable
+private fun SpeedChip(vm: PlayerViewModel) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val current = vm.settingsRepo.playbackSpeed
+    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+    Box {
+        Row(
+            modifier = Modifier
+                .glass(RoundedCornerShape(50))
+                .clickable { menuOpen = true }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Speed,
+                contentDescription = "Velocidad",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "${"%.2f".format(current)}x",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White
+            )
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            speeds.forEach { speed ->
+                DropdownMenuItem(
+                    text = { Text("${"%.2f".format(speed)}x") },
+                    onClick = {
+                        menuOpen = false
+                        vm.settingsRepo.setPlaybackSpeed(speed)
+                        vm.applyPlaybackSettings()
+                    }
+                )
+            }
+        }
+    }
+}
+
+/** Botón que abre el menú del temporizador de sueño. */
+@Composable
+private fun SleepTimerButton(vm: PlayerViewModel) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val minutes = listOf(5, 10, 15, 30, 45, 60)
+    val active = vm.sleepTimerRemainingMs != null || vm.sleepTimerAtEndOfTrack
+
+    Box {
+        GlassIconButton(
+            icon = Icons.Rounded.Bedtime,
+            contentDescription = "Temporizador de sueño",
+            onClick = { menuOpen = true },
+            size = 44.dp,
+            iconSize = 22.dp,
+            active = active
+        )
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            minutes.forEach { mins ->
+                DropdownMenuItem(
+                    text = { Text("$mins minutos") },
+                    onClick = {
+                        menuOpen = false
+                        vm.setSleepTimerMinutes(mins)
+                    }
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Al terminar la canción") },
+                onClick = {
+                    menuOpen = false
+                    vm.setSleepTimerEndOfTrack()
+                }
+            )
+            if (active) {
+                DropdownMenuItem(
+                    text = { Text("Quitar temporizador") },
+                    onClick = {
+                        menuOpen = false
+                        vm.clearSleepTimer()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProgressSection(vm: PlayerViewModel, onSeek: (Long) -> Unit) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(0f) }
+
+    val position = vm.positionMs
+    val duration = vm.durationMs
+    val maxValue = duration.coerceAtLeast(1L).toFloat()
+    val sliderValue = if (dragging) dragValue else position.toFloat()
+
+    Column {
+        Slider(
+            value = sliderValue.coerceIn(0f, maxValue),
+            onValueChange = {
+                dragging = true
+                dragValue = it
+            },
+            onValueChangeFinished = {
+                onSeek(dragValue.toLong())
+                dragging = false
+            },
+            valueRange = 0f..maxValue,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+            )
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                text = formatTime(sliderValue.toLong()),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.65f)
+            )
+            Text(
+                text = formatTime(duration),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.65f)
+            )
+        }
+    }
+}
+
 @Composable
 private fun ArtworkCard(vm: PlayerViewModel, song: Song?) {
     val accent = LocalAccent.current
@@ -318,7 +485,7 @@ private fun QueueList(vm: PlayerViewModel) {
             .glass(RoundedCornerShape(28.dp)),
         contentPadding = PaddingValues(12.dp)
     ) {
-        itemsIndexed(vm.queue) { index, song ->
+        itemsIndexed(vm.queue, key = { _, song -> song.id }) { index, song ->
             val isCurrent = index == vm.queueIndex
             Row(
                 modifier = Modifier
@@ -326,7 +493,7 @@ private fun QueueList(vm: PlayerViewModel) {
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (isCurrent) accent.copy(alpha = 0.18f) else Color.Transparent)
                     .clickable { vm.playQueueIndex(index) }
-                    .padding(8.dp),
+                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Artwork(song, px = 150, modifier = Modifier.size(44.dp), corner = 10.dp)
@@ -345,6 +512,17 @@ private fun QueueList(vm: PlayerViewModel) {
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.6f)
+                    )
+                }
+                IconButton(
+                    onClick = { vm.removeFromQueue(song.id) },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Quitar de la cola",
+                        tint = Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

@@ -10,7 +10,12 @@ import kotlinx.coroutines.withContext
 /** Lee la música guardada en el teléfono usando MediaStore. No usa internet. */
 class MusicRepository(private val context: Context) {
 
-    suspend fun loadAllSongs(): List<Song> = withContext(Dispatchers.IO) { querySongs() }
+    /**
+     * @param minDurationMs filtra canciones más cortas que esto. Por defecto 30 s
+     *   (igual que antes); el usuario puede cambiarlo en Ajustes > Biblioteca.
+     */
+    suspend fun loadAllSongs(minDurationMs: Long = 30_000): List<Song> =
+        withContext(Dispatchers.IO) { querySongs(minDurationMs) }
 
     suspend fun buildLibrary(songs: List<Song>): Library = withContext(Dispatchers.Default) {
         val albums = songs
@@ -34,7 +39,7 @@ class MusicRepository(private val context: Context) {
         Library(songs, albums, artists)
     }
 
-    private fun querySongs(): List<Song> {
+    private fun querySongs(minDurationMs: Long): List<Song> {
         val result = mutableListOf<Song>()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val albumArtBase = Uri.parse("content://media/external/audio/albumart")
@@ -47,10 +52,12 @@ class MusicRepository(private val context: Context) {
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.TRACK,
-            MediaStore.Audio.Media.RELATIVE_PATH
+            MediaStore.Audio.Media.RELATIVE_PATH,
+            MediaStore.Audio.Media.DATE_ADDED
         )
         val selection =
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 30000"
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND " +
+                "${MediaStore.Audio.Media.DURATION} >= $minDurationMs"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
         try {
@@ -64,6 +71,7 @@ class MusicRepository(private val context: Context) {
                     val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                     val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
                     val pathCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+                    val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
 
                     while (cursor.moveToNext()) {
                         val id = cursor.getLong(idCol)
@@ -80,7 +88,8 @@ class MusicRepository(private val context: Context) {
                                 trackNumber = cursor.getInt(trackCol) % 1000,
                                 uri = ContentUris.withAppendedId(collection, id),
                                 artworkUri = ContentUris.withAppendedId(albumArtBase, albumId),
-                                folder = folder
+                                folder = folder,
+                                dateAdded = cursor.getLong(dateAddedCol)
                             )
                         )
                     }

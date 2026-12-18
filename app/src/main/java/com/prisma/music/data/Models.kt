@@ -1,9 +1,11 @@
 package com.prisma.music.data
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 
+@Immutable
 data class Song(
     val id: Long,
     val title: String,
@@ -14,7 +16,8 @@ data class Song(
     val trackNumber: Int,
     val uri: Uri,
     val artworkUri: Uri,
-    val folder: String = ""
+    val folder: String = "",
+    val dateAdded: Long = 0L
 ) {
     fun toMediaItem(): MediaItem = MediaItem.Builder()
         .setMediaId(id.toString())
@@ -30,6 +33,7 @@ data class Song(
         .build()
 }
 
+@Immutable
 data class Album(
     val id: Long,
     val name: String,
@@ -37,18 +41,20 @@ data class Album(
     val songs: List<Song>
 )
 
+@Immutable
 data class Artist(
     val name: String,
     val songs: List<Song>
 )
 
+@Immutable
 data class Library(
     val songs: List<Song> = emptyList(),
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList()
 )
 
-/** Una carpeta del teléfono que contiene audio, con su interruptor de activada/desactivada. */
+@Immutable
 data class MusicFolder(
     val path: String,
     val name: String,
