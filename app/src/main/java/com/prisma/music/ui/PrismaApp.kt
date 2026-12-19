@@ -250,9 +250,10 @@ private fun MainContent(vm: PlayerViewModel) {
             ) {
                 AppBackground(Modifier.fillMaxSize())
 
-                if (detail != null) {
+                val currentDetail = detail
+                if (currentDetail != null) {
                     DetailContent(
-                        detail = detail,
+                        detail = currentDetail,
                         vm = vm,
                         bottomPadding = bottomPadding,
                         onClose = { detail = null }
