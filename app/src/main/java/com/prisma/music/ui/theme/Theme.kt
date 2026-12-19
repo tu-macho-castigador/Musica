@@ -1,6 +1,7 @@
 package com.prisma.music.ui.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +52,8 @@ fun PrismaTheme(
         if (accentMode == AccentMode.FIXED) Color(fixedAccentColor) else accent
     val bgColor = if (themeMode == ThemeMode.AMOLED) Color.Black else Color(0xFF0B0B12)
 
-    val spec = if (reduceAnimations) snap() else tween(700)
+    val spec: AnimationSpec<Color> =
+        if (reduceAnimations) snap() else tween(700)
     val animatedAccent by animateColorAsState(effectiveAccent, spec, label = "accent")
     val animatedDark by animateColorAsState(accentDark, spec, label = "accentDark")
 
