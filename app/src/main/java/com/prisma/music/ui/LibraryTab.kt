@@ -72,7 +72,18 @@ fun LibraryTab(
     onOpenPlaylist: (Playlist) -> Unit
 ) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
-    var sortName by rememberSaveable { mutableStateOf(SongSort.TITLE.name) }
+    // Empieza con el orden elegido en Ajustes; si el usuario lo cambia ahí, se vuelve a aplicar.
+    var sortName by rememberSaveable(vm.settingsRepo.defaultSort) {
+        mutableStateOf(
+            when (vm.settingsRepo.defaultSort) {
+                "artist" -> SongSort.ARTIST.name
+                "album" -> SongSort.ALBUM.name
+                "date_added" -> SongSort.DATE_ADDED.name
+                "duration" -> SongSort.DURATION.name
+                else -> SongSort.TITLE.name
+            }
+        )
+    }
     val sort = SongSort.entries.firstOrNull { it.name == sortName } ?: SongSort.TITLE
     var sortMenuOpen by remember { mutableStateOf(false) }
 

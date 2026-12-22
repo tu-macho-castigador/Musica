@@ -37,12 +37,23 @@ import com.prisma.music.ui.theme.LocalAccent
 import com.prisma.music.ui.theme.LocalAccentDark
 import com.prisma.music.ui.theme.LocalBackgroundColor
 import com.prisma.music.ui.theme.LocalGlassIntensity
+import com.prisma.music.ui.theme.LocalGlassSettings
 import com.prisma.music.ui.theme.LocalIsAmoled
 
 /**
  * Efecto "cristal líquido": fondo translúcido con un degradado de brillo
- * y un borde de luz. La intensidad se multiplica por el ajuste global
- * `LocalGlassIntensity` (Ajustes > Apariencia).
+ * y un borde de luz.
+ *
+ * Los valores de tinte, base, intensidad y brillo del borde se leen de
+ * `LocalGlassSettings` (Ajustes > Apariencia > Cristal).
+ *
+ * Si el llamador pasa un `tint` explícito distinto de blanco (por ejemplo
+ * botones activos con el color de acento), se respeta su valor. Igual con
+ * `base` cuando no es el valor por defecto SMOKED.
+ *
+ * En `simplified = true` (modo rendimiento) usa un fondo plano y un borde
+ * sólido: sin gradientes, sin Brush. Los `Brush` normales se crean con
+ * `remember(...)` para no instanciarlos en cada recomposición.
  */
 @Composable
 fun Modifier.glass(
@@ -51,30 +62,52 @@ fun Modifier.glass(
     base: Color = Color(0x5C101018),
     strength: Float = 1f
 ): Modifier {
-    val intensity = LocalGlassIntensity.current
-    val effective = (strength * intensity).coerceIn(0.2f, 3f)
-    return this
-        .clip(shape)
-        .background(base)
-        .background(
-            Brush.verticalGradient(
-                listOf(
-                    tint.copy(alpha = (0.20f * effective).coerceAtMost(0.9f)),
-                    tint.copy(alpha = (0.06f * effective).coerceAtMost(0.9f))
-                )
+    val gs = LocalGlassSettings.current
+    val fallbackIntensity = LocalGlassIntensity.current
+
+    val effectiveTint = if (tint != Color.White) tint else gs.tint
+    val effectiveBase = if (base != Color(0x5C101018)) base else gs.base
+    val effectiveIntensity = if (gs.intensity > 0f) gs.intensity else fallbackIntensity
+    val effectiveStrength = (strength * effectiveIntensity).coerceIn(0.2f, 3f)
+
+    // Los Brush se crean una vez por combinación de parámetros.
+    val verticalGradient = remember(effectiveTint, effectiveStrength) {
+        Brush.verticalGradient(
+            listOf(
+                effectiveTint.copy(alpha = (0.20f * effectiveStrength).coerceAtMost(0.9f)),
+                effectiveTint.copy(alpha = (0.06f * effectiveStrength).coerceAtMost(0.9f))
             )
         )
-        .border(
-            width = 1.dp,
-            brush = Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.55f),
-                    Color.White.copy(alpha = 0.06f),
-                    Color.White.copy(alpha = 0.28f)
-                )
-            ),
-            shape = shape
+    }
+    val borderBrush = remember(gs.borderGlow) {
+        val glow = gs.borderGlow.coerceIn(0f, 1f)
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = (glow * 1.0f).coerceAtMost(1f)),
+                Color.White.copy(alpha = (glow * 0.11f).coerceAtMost(1f)),
+                Color.White.copy(alpha = (glow * 0.51f).coerceAtMost(1f))
+            )
         )
+    }
+
+    return if (gs.simplified) {
+        // Modo rendimiento: fondo plano + borde sólido, cero gradientes.
+        this
+            .clip(shape)
+            .background(effectiveBase)
+            .background(effectiveTint.copy(alpha = (0.15f * effectiveStrength).coerceAtMost(0.9f)))
+            .border(
+                width = 1.dp,
+                color = Color.White.copy(alpha = gs.borderGlow.coerceIn(0f, 1f)),
+                shape = shape
+            )
+    } else {
+        this
+            .clip(shape)
+            .background(effectiveBase)
+            .background(verticalGradient)
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
+    }
 }
 
 /** Pequeño "rebote" al tocar, como los botones de iPhone. */

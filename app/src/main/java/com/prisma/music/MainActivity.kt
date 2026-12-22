@@ -42,7 +42,13 @@ class MainActivity : ComponentActivity() {
                 accentMode = s.accentMode,
                 fixedAccentColor = s.fixedAccentColor,
                 glassIntensity = s.glassIntensity,
-                reduceAnimations = s.reduceAnimations
+                reduceAnimations = s.reduceAnimations,
+                fontId = s.fontId,
+                glassTintMode = s.glassTintMode,
+                glassTintColor = s.glassTintColor,
+                glassStyle = s.glassStyle,
+                glassBorderGlow = s.glassBorderGlow,
+                performanceMode = s.performanceMode
             ) {
                 PrismaApp(viewModel)
             }

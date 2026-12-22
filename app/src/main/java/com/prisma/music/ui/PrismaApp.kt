@@ -46,6 +46,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -250,6 +251,7 @@ private fun MainContent(vm: PlayerViewModel) {
             ) {
                 AppBackground(Modifier.fillMaxSize())
 
+                val holder = rememberSaveableStateHolder()
                 val currentDetail = detail
                 if (currentDetail != null) {
                     DetailContent(
@@ -259,7 +261,6 @@ private fun MainContent(vm: PlayerViewModel) {
                         onClose = { detail = null }
                     )
                 } else {
-                    val holder = rememberSaveableStateHolder()
                     holder.SaveableStateProvider(tab.name) {
                         when (tab) {
                             Tab.HOME -> HomeTab(
@@ -339,7 +340,10 @@ private fun MainContent(vm: PlayerViewModel) {
                 )
             }
 
-            if (playerOffset.value < heightPx - 1f) {
+            val playerVisible by remember(heightPx) {
+                derivedStateOf { playerOffset.value < heightPx - 1f }
+            }
+            if (playerVisible) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -412,7 +416,7 @@ private fun DetailContent(
         )
         is Detail.AlbumDetail -> {
             val album = library.albums.firstOrNull { it.id == detail.id }
-            if (album == null) onClose()
+            if (album == null) LaunchedEffect(detail) { onClose() }
             else DetailScreen(
                 title = album.name,
                 subtitle = album.artist,
@@ -424,7 +428,7 @@ private fun DetailContent(
         }
         is Detail.ArtistDetail -> {
             val artist = library.artists.firstOrNull { it.name == detail.name }
-            if (artist == null) onClose()
+            if (artist == null) LaunchedEffect(detail) { onClose() }
             else DetailScreen(
                 title = artist.name,
                 subtitle = "${artist.songs.size} canciones",
@@ -436,7 +440,7 @@ private fun DetailContent(
         }
         is Detail.PlaylistDetail -> {
             val playlist = vm.userDataRepo.playlists.firstOrNull { it.id == detail.id }
-            if (playlist == null) onClose()
+            if (playlist == null) LaunchedEffect(detail) { onClose() }
             else PlaylistDetailScreen(
                 playlist = playlist,
                 vm = vm,

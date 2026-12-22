@@ -20,8 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -31,14 +34,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
 import com.prisma.music.data.Song
+import com.prisma.music.ui.theme.LocalAccent
+import com.prisma.music.ui.theme.LocalReduceAnimations
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
- * Cargador de portadas con caché en memoria (más grande que antes),
- * precarga de vecinas y deduplicación de cargas simultáneas.
+ * Cargador de portadas con caché en memoria, precarga de vecinas y
+ * deduplicación de cargas simultáneas.
  */
 object ArtworkLoader {
     private val cache = object : LruCache<String, Bitmap>(64 * 1024) {
@@ -46,6 +52,9 @@ object ArtworkLoader {
     }
 
     private val inFlight = ConcurrentHashMap<String, Boolean>()
+
+    // Dos hilos como máximo para precargar, en vez de uno nuevo por portada.
+    private val preloadExecutor = Executors.newFixedThreadPool(2)
 
     private fun keyFor(song: Song, px: Int): String =
         "${if (song.albumId > 0) song.albumId else -song.id}:$px"
@@ -79,7 +88,7 @@ object ArtworkLoader {
             val key = keyFor(song, px)
             if (cache.get(key) != null) continue
             if (inFlight.putIfAbsent(key, true) != null) continue
-            Thread {
+            preloadExecutor.execute {
                 try {
                     val bmp = context.contentResolver.loadThumbnail(song.uri, Size(px, px), null)
                     cache.put(key, bmp)
@@ -87,7 +96,7 @@ object ArtworkLoader {
                 } finally {
                     inFlight.remove(key)
                 }
-            }.start()
+            }
         }
     }
 
@@ -159,15 +168,23 @@ fun Artwork(
 }
 
 /**
- * Fondo ampliado y "difuminado" usando una miniatura muy pequeña (96 px)
- * escalada a pantalla completa. El escalado ya se ve borroso y cuesta
- * poquísimo comparado con Modifier.blur sobre un bitmap grande.
+ * Fondo ampliado y suavizado para el reproductor grande.
+ *
+ * - Carga la portada a 384 px (no 96 como antes: era lo que se veía pixelado).
+ * - Aplica `Modifier.blur(50.dp)` con `FilterQuality.High` para suavizar.
+ * - En `LocalReduceAnimations` (que incluye Modo rendimiento) omite el blur
+ *   y añade una capa oscura extra: sigue viéndose suave pero sin coste de blur.
+ * - Si la portada no cargó, muestra un degradado del color de acento para que
+ *   nunca quede en negro durante la carga (sin parpadeo).
  */
 @Composable
 fun BlurredArtworkBackground(song: Song?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val reduceAnimations = LocalReduceAnimations.current
+    val accent = LocalAccent.current
+
     val bitmap by produceState<Bitmap?>(null, song?.id) {
-        value = if (song == null) null else ArtworkLoader.load(context, song, 96)
+        value = if (song == null) null else ArtworkLoader.load(context, song, 384)
     }
 
     Crossfade(
@@ -176,15 +193,43 @@ fun BlurredArtworkBackground(song: Song?, modifier: Modifier = Modifier) {
         animationSpec = tween(800),
         label = "blurredBackground"
     ) { bmp ->
-        if (bmp != null) {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Box(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize()) {
+            if (bmp != null) {
+                val imageModifier: Modifier = if (reduceAnimations) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.fillMaxSize().blur(50.dp)
+                }
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = imageModifier
+                )
+                if (reduceAnimations) {
+                    // Compensa la ausencia del blur con una capa oscura extra.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.35f))
+                    )
+                }
+            } else {
+                // Sin portada todavía: degradado de acento, nada de negro plano.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    accent.copy(alpha = 0.35f),
+                                    Color(0xFF07070C)
+                                )
+                            )
+                        )
+                )
+            }
         }
     }
 }

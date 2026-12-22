@@ -243,13 +243,17 @@ fun SongList(
     menuContext: SongMenuContext = SongMenuContext.Normal
 ) {
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item(key = "play-row") {
+        item(key = "play-row", contentType = "controls") {
             PlayShuffleRow(
                 onPlay = { vm.play(songs, 0) },
                 onShuffle = { vm.playShuffled(songs) }
             )
         }
-        itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
+        itemsIndexed(
+            items = songs,
+            key = { _, song -> song.id },
+            contentType = { _, _ -> "song" }
+        ) { index, song ->
             SongRow(
                 song = song,
                 vm = vm,
@@ -370,7 +374,11 @@ fun AlbumGrid(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        items(albums, key = { it.id }) { album ->
+        items(
+            items = albums,
+            key = { it.id },
+            contentType = { "album" }
+        ) { album ->
             val source = remember { MutableInteractionSource() }
             Column(
                 Modifier
@@ -406,7 +414,11 @@ fun AlbumGrid(
 @Composable
 fun ArtistList(artists: List<Artist>, bottomPadding: Dp, onOpen: (Artist) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding)) {
-        items(artists, key = { it.name }) { artist ->
+        items(
+            items = artists,
+            key = { it.name },
+            contentType = { "artist" }
+        ) { artist ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

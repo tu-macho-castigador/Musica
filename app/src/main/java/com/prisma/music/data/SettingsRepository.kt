@@ -11,9 +11,22 @@ enum class ThemeMode { DARK, AMOLED }
 
 enum class AccentMode { AUTO, FIXED }
 
+/** Tinte del cristal. */
+enum class GlassTintMode { WHITE, ACCENT, CUSTOM }
+
+/** Estilo del cristal: base oscura translúcida (SMOKED) o más transparente (CLEAR). */
+enum class GlassStyle { SMOKED, CLEAR }
+
 /**
  * Todos los ajustes de la app, observables por Compose (mutableStateOf) y
  * guardados en SharedPreferences al instante.
+ *
+ * Convención de métodos:
+ * - Los ajustes "antiguos" tienen `@set:JvmName("assignX")` sobre la propiedad
+ *   y un `fun setX(...)` separado.
+ * - Los ajustes nuevos NO llevan `@set:JvmName` y usan `fun updateX(...)`.
+ *   Así nunca hay choque de firmas JVM (`setX` generado por la propiedad +
+ *   `setX` función).
  */
 class SettingsRepository(context: Context) {
 
@@ -39,6 +52,21 @@ class SettingsRepository(context: Context) {
         private set
     @set:JvmName("assignReduceAnimations")
     var reduceAnimations by mutableStateOf(prefs.getBoolean(KEY_REDUCE_ANIM, false))
+        private set
+
+    // ---- Apariencia (nuevos) ----
+    /** Fuente elegida (id de [AppFonts]; "sistema" por defecto). */
+    var fontId by mutableStateOf(prefs.getString(KEY_FONT_ID, "sistema") ?: "sistema")
+        private set
+    var glassTintMode by mutableStateOf(loadGlassTintMode())
+        private set
+    var glassTintColor by mutableIntStateOf(prefs.getInt(KEY_GLASS_TINT_COLOR, DEFAULT_GLASS_TINT_ARGB))
+        private set
+    var glassStyle by mutableStateOf(loadGlassStyle())
+        private set
+    var glassBorderGlow by mutableFloatStateOf(prefs.getFloat(KEY_GLASS_BORDER_GLOW, 0.55f))
+        private set
+    var performanceMode by mutableStateOf(prefs.getBoolean(KEY_PERF_MODE, false))
         private set
 
     // ---- Reproducción ----
@@ -80,7 +108,7 @@ class SettingsRepository(context: Context) {
     var defaultSort by mutableStateOf(prefs.getString(KEY_DEFAULT_SORT, "title") ?: "title")
         private set
 
-    // ---- Setters ----
+    // ---- Setters de ajustes antiguos (llevan @set:JvmName en la propiedad) ----
 
     fun setHasSeenWelcome(value: Boolean) {
         hasSeenWelcome = value
@@ -167,14 +195,106 @@ class SettingsRepository(context: Context) {
         prefs.edit().putString(KEY_DEFAULT_SORT, value).apply()
     }
 
-    fun resetToDefaults() {
-        prefs.edit().clear().apply()
-        hasSeenWelcome = false
+    // ---- Updaters de ajustes nuevos (sin @set:JvmName; usan updateX) ----
+
+    fun updateFontId(value: String) {
+        fontId = value
+        prefs.edit().putString(KEY_FONT_ID, value).apply()
+    }
+
+    fun updateGlassTintMode(value: GlassTintMode) {
+        glassTintMode = value
+        prefs.edit().putString(KEY_GLASS_TINT_MODE, value.name).apply()
+    }
+
+    fun updateGlassTintColor(argb: Int) {
+        glassTintColor = argb
+        prefs.edit().putInt(KEY_GLASS_TINT_COLOR, argb).apply()
+    }
+
+    fun updateGlassStyle(value: GlassStyle) {
+        glassStyle = value
+        prefs.edit().putString(KEY_GLASS_STYLE, value.name).apply()
+    }
+
+    fun updateGlassBorderGlow(value: Float) {
+        glassBorderGlow = value.coerceIn(0f, 1f)
+        prefs.edit().putFloat(KEY_GLASS_BORDER_GLOW, glassBorderGlow).apply()
+    }
+
+    fun updatePerformanceMode(value: Boolean) {
+        performanceMode = value
+        prefs.edit().putBoolean(KEY_PERF_MODE, value).apply()
+    }
+
+    // ---- Restablecer por sección ----
+
+    fun resetAppearance() {
+        fontId = "sistema"
         theme = ThemeMode.DARK
         accentMode = AccentMode.AUTO
         fixedAccentColor = DEFAULT_ACCENT_ARGB
         glassIntensity = 1.0f
         reduceAnimations = false
+        glassTintMode = GlassTintMode.WHITE
+        glassTintColor = DEFAULT_GLASS_TINT_ARGB
+        glassStyle = GlassStyle.SMOKED
+        glassBorderGlow = 0.55f
+        performanceMode = false
+        prefs.edit()
+            .remove(KEY_FONT_ID)
+            .remove(KEY_THEME)
+            .remove(KEY_ACCENT_MODE)
+            .remove(KEY_ACCENT_COLOR)
+            .remove(KEY_GLASS)
+            .remove(KEY_REDUCE_ANIM)
+            .remove(KEY_GLASS_TINT_MODE)
+            .remove(KEY_GLASS_TINT_COLOR)
+            .remove(KEY_GLASS_STYLE)
+            .remove(KEY_GLASS_BORDER_GLOW)
+            .remove(KEY_PERF_MODE)
+            .apply()
+    }
+
+    fun resetPlayback() {
+        fadeSeconds = 0
+        restoreSession = true
+        skipSilence = false
+        playbackSpeed = 1.0f
+        pauseOnUnplug = true
+        prefs.edit()
+            .remove(KEY_FADE)
+            .remove(KEY_RESTORE)
+            .remove(KEY_SKIP_SILENCE)
+            .remove(KEY_SPEED)
+            .remove(KEY_PAUSE_UNPLUG)
+            .apply()
+    }
+
+    fun resetLibrary() {
+        minDurationSeconds = 30
+        defaultSort = "title"
+        prefs.edit()
+            .remove(KEY_MIN_DURATION)
+            .remove(KEY_DEFAULT_SORT)
+            .apply()
+    }
+
+    /** Restablece TODO (equivalente al botón "Restablecer ajustes" de Acerca de). */
+    fun resetToDefaults() {
+        prefs.edit().clear().apply()
+        hasSeenWelcome = false
+        fontId = "sistema"
+        theme = ThemeMode.DARK
+        accentMode = AccentMode.AUTO
+        fixedAccentColor = DEFAULT_ACCENT_ARGB
+        glassIntensity = 1.0f
+        reduceAnimations = false
+        glassTintMode = GlassTintMode.WHITE
+        glassTintColor = DEFAULT_GLASS_TINT_ARGB
+        glassStyle = GlassStyle.SMOKED
+        glassBorderGlow = 0.55f
+        performanceMode = false
         fadeSeconds = 0
         restoreSession = true
         skipSilence = false
@@ -188,6 +308,8 @@ class SettingsRepository(context: Context) {
         defaultSort = "title"
     }
 
+    // ---- Carga inicial de enums ----
+
     private fun loadTheme(): ThemeMode = try {
         ThemeMode.valueOf(prefs.getString(KEY_THEME, "DARK") ?: "DARK")
     } catch (_: Exception) {
@@ -200,6 +322,18 @@ class SettingsRepository(context: Context) {
         AccentMode.AUTO
     }
 
+    private fun loadGlassTintMode(): GlassTintMode = try {
+        GlassTintMode.valueOf(prefs.getString(KEY_GLASS_TINT_MODE, "WHITE") ?: "WHITE")
+    } catch (_: Exception) {
+        GlassTintMode.WHITE
+    }
+
+    private fun loadGlassStyle(): GlassStyle = try {
+        GlassStyle.valueOf(prefs.getString(KEY_GLASS_STYLE, "SMOKED") ?: "SMOKED")
+    } catch (_: Exception) {
+        GlassStyle.SMOKED
+    }
+
     private fun loadBands(): List<Short> {
         val str = prefs.getString(KEY_EQ_BANDS, "") ?: ""
         if (str.isEmpty()) return emptyList()
@@ -208,6 +342,7 @@ class SettingsRepository(context: Context) {
 
     companion object {
         const val DEFAULT_ACCENT_ARGB: Int = 0xFF8E7CF3.toInt()
+        const val DEFAULT_GLASS_TINT_ARGB: Int = 0xFFB3E5FC.toInt()
 
         private const val KEY_WELCOME = "has_seen_welcome"
         private const val KEY_THEME = "theme"
@@ -215,6 +350,12 @@ class SettingsRepository(context: Context) {
         private const val KEY_ACCENT_COLOR = "accent_color"
         private const val KEY_GLASS = "glass_intensity"
         private const val KEY_REDUCE_ANIM = "reduce_animations"
+        private const val KEY_FONT_ID = "font_id"
+        private const val KEY_GLASS_TINT_MODE = "glass_tint_mode"
+        private const val KEY_GLASS_TINT_COLOR = "glass_tint_color"
+        private const val KEY_GLASS_STYLE = "glass_style"
+        private const val KEY_GLASS_BORDER_GLOW = "glass_border_glow"
+        private const val KEY_PERF_MODE = "performance_mode"
         private const val KEY_FADE = "fade_seconds"
         private const val KEY_RESTORE = "restore_session"
         private const val KEY_SKIP_SILENCE = "skip_silence"

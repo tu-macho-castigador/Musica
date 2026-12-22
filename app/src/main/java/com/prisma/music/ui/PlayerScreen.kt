@@ -1,8 +1,10 @@
 package com.prisma.music.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -52,6 +54,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,11 +74,15 @@ import androidx.media3.common.Player
 import com.prisma.music.PlayerViewModel
 import com.prisma.music.data.Song
 import com.prisma.music.ui.theme.LocalAccent
+import com.prisma.music.ui.theme.LocalReduceAnimations
 
 @Composable
 fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
     val song = vm.current
     var showQueue by remember { mutableStateOf(false) }
+    val reduceAnimations = LocalReduceAnimations.current
+    val contentSpec: FiniteAnimationSpec<Float> =
+        if (reduceAnimations) snap<Float>() else tween<Float>(260)
 
     Box(Modifier.fillMaxSize().background(Color(0xFF07070C))) {
         BlurredArtworkBackground(song, Modifier.fillMaxSize())
@@ -138,53 +145,12 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
                 }
             }
 
-            // Indicador del temporizador si está activo
-            if (vm.sleepTimerRemainingMs != null) {
-                val remainingMs = vm.sleepTimerRemainingMs ?: 0L
-                Row(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 8.dp)
-                        .glass(RoundedCornerShape(20.dp))
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bedtime,
-                        contentDescription = null,
-                        tint = LocalAccent.current,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Se detiene en ${formatTime(remainingMs)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White
-                    )
-                }
-            } else if (vm.sleepTimerAtEndOfTrack) {
-                Row(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 8.dp)
-                        .glass(RoundedCornerShape(20.dp))
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bedtime,
-                        contentDescription = null,
-                        tint = LocalAccent.current,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Se detiene al final de la canción",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White
-                    )
-                }
-            }
+            // Indicador del temporizador de sueño (composable aislado:
+            // solo él se recompone cada segundo cuando el temporizador está activo).
+            SleepTimerIndicator(
+                vm = vm,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
 
             Box(
                 modifier = Modifier
@@ -195,7 +161,7 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
                 Crossfade(
                     targetState = showQueue,
                     modifier = Modifier.fillMaxSize(),
-                    animationSpec = tween(260),
+                    animationSpec = contentSpec,
                     label = "queueOrArt"
                 ) { queueVisible ->
                     if (queueVisible) QueueList(vm) else ArtworkCard(vm, song)
@@ -206,7 +172,7 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
             Crossfade(
                 targetState = song,
                 modifier = Modifier.fillMaxWidth(),
-                animationSpec = tween(350),
+                animationSpec = contentSpec,
                 label = "titles"
             ) { shown ->
                 val isFav = shown != null && vm.userDataRepo.isFavorite(shown.id)
@@ -301,6 +267,49 @@ fun PlayerScreen(vm: PlayerViewModel, onClose: () -> Unit) {
     }
 }
 
+/**
+ * Indicador del temporizador de sueño.
+ *
+ * Aislado en su propio composable: solo él se recompone cada segundo
+ * mientras el temporizador está activo. Antes, el `if (sleepTimerRemainingMs != null)`
+ * estaba en `PlayerScreen`, lo que recomponeaba TODA la pantalla cada segundo.
+ */
+@Composable
+private fun SleepTimerIndicator(vm: PlayerViewModel, modifier: Modifier = Modifier) {
+    val remainingMs = vm.sleepTimerRemainingMs
+    val atEnd = vm.sleepTimerAtEndOfTrack
+    val accent = LocalAccent.current
+
+    if (remainingMs == null && !atEnd) return
+
+    val label = if (remainingMs != null) {
+        "Se detiene en ${formatTime(remainingMs)}"
+    } else {
+        "Se detiene al final de la canción"
+    }
+
+    Row(
+        modifier = modifier
+            .padding(top = 8.dp)
+            .glass(RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Bedtime,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White
+        )
+    }
+}
+
 /** Chip que muestra la velocidad actual y permite cambiarla. */
 @Composable
 private fun SpeedChip(vm: PlayerViewModel) {
@@ -344,12 +353,22 @@ private fun SpeedChip(vm: PlayerViewModel) {
     }
 }
 
-/** Botón que abre el menú del temporizador de sueño. */
+/**
+ * Botón que abre el menú del temporizador de sueño.
+ *
+ * `active` se calcula con `derivedStateOf`: aunque `sleepTimerRemainingMs`
+ * cambie cada segundo, `derivedStateOf` solo notifica cuando el resultado
+ * (activo/inactivo) cambia. Así este botón NO se recompone cada segundo.
+ */
 @Composable
 private fun SleepTimerButton(vm: PlayerViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     val minutes = listOf(5, 10, 15, 30, 45, 60)
-    val active = vm.sleepTimerRemainingMs != null || vm.sleepTimerAtEndOfTrack
+    val active by remember {
+        derivedStateOf {
+            vm.sleepTimerRemainingMs != null || vm.sleepTimerAtEndOfTrack
+        }
+    }
 
     Box {
         GlassIconButton(
@@ -394,6 +413,7 @@ private fun SleepTimerButton(vm: PlayerViewModel) {
 private fun ProgressSection(vm: PlayerViewModel, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
+    val accent = LocalAccent.current
 
     val position = vm.positionMs
     val duration = vm.durationMs
@@ -413,8 +433,8 @@ private fun ProgressSection(vm: PlayerViewModel, onSeek: (Long) -> Unit) {
             },
             valueRange = 0f..maxValue,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
+                thumbColor = accent,
+                activeTrackColor = accent,
                 inactiveTrackColor = Color.White.copy(alpha = 0.25f)
             )
         )
@@ -436,15 +456,21 @@ private fun ProgressSection(vm: PlayerViewModel, onSeek: (Long) -> Unit) {
 @Composable
 private fun ArtworkCard(vm: PlayerViewModel, song: Song?) {
     val accent = LocalAccent.current
+    val reduceAnimations = LocalReduceAnimations.current
+    val scaleSpec: FiniteAnimationSpec<Float> =
+        if (reduceAnimations) snap<Float>()
+        else spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow)
     val scale by animateFloatAsState(
         targetValue = if (vm.isPlaying) 1f else 0.84f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
+        animationSpec = scaleSpec,
         label = "artworkScale"
     )
+    val artworkSpec: FiniteAnimationSpec<Float> =
+        if (reduceAnimations) snap<Float>() else tween<Float>(450)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Crossfade(
             targetState = song,
-            animationSpec = tween(450),
+            animationSpec = artworkSpec,
             label = "artwork"
         ) { shown ->
             Box(
@@ -485,7 +511,11 @@ private fun QueueList(vm: PlayerViewModel) {
             .glass(RoundedCornerShape(28.dp)),
         contentPadding = PaddingValues(12.dp)
     ) {
-        itemsIndexed(vm.queue, key = { _, song -> song.id }) { index, song ->
+        itemsIndexed(
+            items = vm.queue,
+            key = { index, song -> "${song.id}_$index" },
+            contentType = { _, _ -> "queue-item" }
+        ) { index, song ->
             val isCurrent = index == vm.queueIndex
             Row(
                 modifier = Modifier
